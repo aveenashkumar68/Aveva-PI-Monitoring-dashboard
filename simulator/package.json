@@ -1,0 +1,12 @@
+{
+  "name": "industrial-sensor-simulator",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "simulator.js",
+  "scripts": {
+    "start": "node simulator.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7"
+  }
+}
