@@ -14,7 +14,7 @@ import dashboardRoutes from './routes/dashboardRoutes.js';
 
 const allowedOrigins = process.env.CORS_ORIGIN
   ? process.env.CORS_ORIGIN.split(',').map((o) => o.trim())
-  : ['http://localhost:5173', 'http://127.0.0.1:5173'];
+  : [process.env.FRONTEND_URL, 'http://127.0.0.1:5173'];
 
 const app = express();
 app.use(cors({ origin: allowedOrigins }));
