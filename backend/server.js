@@ -12,9 +12,12 @@ import sensorReadingRoutes from './routes/sensorReadingRoutes.js';
 import alertRoutes from './routes/alertRoutes.js';
 import dashboardRoutes from './routes/dashboardRoutes.js';
 
-const allowedOrigins = process.env.CORS_ORIGIN
-  ? process.env.CORS_ORIGIN.split(',').map((o) => o.trim())
-  : [process.env.FRONTEND_URL, 'http://127.0.0.1:5173'];
+const rawOrigins = process.env.CORS_ORIGIN || process.env.FRONTEND_URL || '';
+const allowedOrigins = [
+  ...rawOrigins.split(',').map((o) => o.trim().replace(/\/+$/, '')).filter(Boolean),
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+];
 
 const app = express();
 app.use(cors({ origin: allowedOrigins }));
