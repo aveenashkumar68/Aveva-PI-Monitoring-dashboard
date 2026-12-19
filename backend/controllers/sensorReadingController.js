@@ -82,6 +82,55 @@ function evaluateHealth(reading, thresholds, recentReadings = []) {
   return { healthState, triggers };
 }
 
+export async function recordReading({ machineId, temperature, pressure, vibration, machineStatus = 'Running', source = 'Simulator', timestamp }) {
+  const machine = await Machine.findOne({ machineId });
+  if (!machine) return null;
+
+  const recentReadings = await SensorReading.find({ machineId }).sort({ timestamp: -1 }).limit(3);
+
+  const reading = await SensorReading.create({
+    machineId,
+    temperature: Math.round(temperature * 100) / 100,
+    pressure: Math.round(pressure * 100) / 100,
+    vibration: Math.round(vibration * 100) / 100,
+    machineStatus,
+    source,
+    timestamp: timestamp ? new Date(timestamp) : new Date(),
+  });
+
+  const evaluation = evaluateHealth(reading, machine.thresholds, recentReadings);
+
+  machine.status = machineStatus;
+  machine.healthState = evaluation.healthState;
+  machine.lastReadingAt = reading.timestamp;
+  await machine.save();
+
+  const createdAlerts = [];
+  const cooldownSince = new Date(Date.now() - 5 * 60 * 1000);
+
+  for (const trigger of evaluation.triggers) {
+    const exists = await Alert.exists({
+      machineId,
+      parameter: trigger.parameter,
+      severity: trigger.severity,
+      acknowledged: false,
+      timestamp: { $gte: cooldownSince },
+    });
+
+    if (!exists) {
+      const alert = await Alert.create({
+        machineId,
+        ...trigger,
+        acknowledged: false,
+        timestamp: reading.timestamp,
+      });
+      createdAlerts.push(alert);
+    }
+  }
+
+  return { reading, healthState: evaluation.healthState, alertsGenerated: createdAlerts.length, alerts: createdAlerts };
+}
+
 export async function ingestReading(req, res) {
   try {
     const { machineId, temperature, pressure, vibration, machineStatus = 'Running', source = 'Simulator', timestamp } = req.body;
@@ -93,59 +142,12 @@ export async function ingestReading(req, res) {
       return res.status(400).json({ message: 'Sensor values are outside valid physical bounds.' });
     }
 
-    const machine = await Machine.findOne({ machineId });
-    if (!machine) {
+    const result = await recordReading({ machineId, temperature, pressure, vibration, machineStatus, source, timestamp });
+    if (!result) {
       return res.status(404).json({ message: `Machine '${machineId}' was not found.` });
     }
 
-    const recentReadings = await SensorReading.find({ machineId }).sort({ timestamp: -1 }).limit(3);
-
-    const reading = await SensorReading.create({
-      machineId,
-      temperature: Math.round(temperature * 100) / 100,
-      pressure: Math.round(pressure * 100) / 100,
-      vibration: Math.round(vibration * 100) / 100,
-      machineStatus,
-      source,
-      timestamp: timestamp ? new Date(timestamp) : new Date(),
-    });
-
-    const evaluation = evaluateHealth(reading, machine.thresholds, recentReadings);
-
-    machine.status = machineStatus;
-    machine.healthState = evaluation.healthState;
-    machine.lastReadingAt = reading.timestamp;
-    await machine.save();
-
-    const createdAlerts = [];
-    const cooldownSince = new Date(Date.now() - 5 * 60 * 1000);
-
-    for (const trigger of evaluation.triggers) {
-      const exists = await Alert.exists({
-        machineId,
-        parameter: trigger.parameter,
-        severity: trigger.severity,
-        acknowledged: false,
-        timestamp: { $gte: cooldownSince },
-      });
-
-      if (!exists) {
-        const alert = await Alert.create({
-          machineId,
-          ...trigger,
-          acknowledged: false,
-          timestamp: reading.timestamp,
-        });
-        createdAlerts.push(alert);
-      }
-    }
-
-    res.status(201).json({
-      reading,
-      healthState: evaluation.healthState,
-      alertsGenerated: createdAlerts.length,
-      alerts: createdAlerts,
-    });
+    res.status(201).json(result);
   } catch (err) {
     res.status(500).json({ message: err.message });
   }

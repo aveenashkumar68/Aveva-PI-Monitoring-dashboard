@@ -11,6 +11,7 @@ import machineRoutes from './routes/machineRoutes.js';
 import sensorReadingRoutes from './routes/sensorReadingRoutes.js';
 import alertRoutes from './routes/alertRoutes.js';
 import dashboardRoutes from './routes/dashboardRoutes.js';
+import { recordReading } from './controllers/sensorReadingController.js';
 
 const rawOrigins = process.env.CORS_ORIGIN || process.env.FRONTEND_URL || '';
 const allowedOrigins = [
@@ -102,12 +103,51 @@ function startOfflineMonitor() {
   }, 15000);
 }
 
+function startEmbeddedSimulator() {
+  const enabled =
+    process.env.ENABLE_EMBEDDED_SIMULATOR === 'true' ||
+    (process.env.RENDER === 'true' && process.env.ENABLE_EMBEDDED_SIMULATOR !== 'false');
+  if (!enabled) return;
+
+  const profiles = [
+    { machineId: 'M001', nomT: 58, nomP: 4.6, nomV: 1.9, t: 58, p: 4.6, v: 1.9 },
+    { machineId: 'M002', nomT: 54, nomP: 4.1, nomV: 1.6, t: 54, p: 4.1, v: 1.6 },
+    { machineId: 'M003', nomT: 64, nomP: 6.2, nomV: 2.4, t: 64, p: 6.2, v: 2.4 },
+    { machineId: 'M004', nomT: 56, nomP: 5.4, nomV: 2.1, t: 56, p: 5.4, v: 2.1 },
+    { machineId: 'M005', nomT: 70, nomP: 6.8, nomV: 2.2, t: 70, p: 6.8, v: 2.2 },
+  ];
+  const clamp = (val, min, max) => Math.min(Math.max(Math.round(val * 100) / 100, min), max);
+  const intervalMs = (Number(process.env.SIMULATOR_INTERVAL_SECONDS) || 5) * 1000;
+
+  setInterval(async () => {
+    for (const m of profiles) {
+      m.t += (m.nomT - m.t) * 0.25 + (Math.random() * 4 - 2);
+      m.p += (m.nomP - m.p) * 0.25 + (Math.random() * 0.6 - 0.3);
+      m.v += (m.nomV - m.v) * 0.25 + (Math.random() * 0.5 - 0.25);
+
+      const roll = Math.random();
+      const temperature = clamp(roll < 0.03 ? m.nomT + 28 + Math.random() * 10 : m.t, 20, 130);
+      const vibration = clamp(roll >= 0.03 && roll < 0.06 ? m.nomV + 2.8 + Math.random() * 2.5 : m.v, 0.1, 15);
+      const pressure = clamp(roll >= 0.06 && roll < 0.08 ? Math.max(1.2, m.nomP - 2.6) : m.p, 0.5, 15);
+
+      try {
+        await recordReading({ machineId: m.machineId, temperature, pressure, vibration });
+      } catch (err) {
+        console.error('Embedded simulator error:', err.message);
+      }
+    }
+  }, intervalMs);
+
+  console.log(`Embedded simulator started (interval: ${intervalMs / 1000}s)`);
+}
+
 const PORT = Number(process.env.PORT) || 5050;
 
 connectDB()
   .then(async () => {
     await seedMachinesIfEmpty();
     startOfflineMonitor();
+    startEmbeddedSimulator();
     app.listen(PORT, () => console.log(`Node.js API listening on http://localhost:${PORT}`));
   })
   .catch((err) => {
